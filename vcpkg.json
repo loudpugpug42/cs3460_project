@@ -1,13 +1,14 @@
 {
-    "name": "github-crawler",
-    "version-semver": "1.0.0",
-    "dependencies": [
-        {
-            "name": "cpp-httplib",
-            "features": [
-                "openssl"
-            ]
-        },
-        "nlohmann-json"
-    ]
+  "name": "cs3460-project",
+  "version-semver": "1.0.0",
+  "dependencies": [
+    {
+      "name": "cpp-httplib",
+      "features": [
+        "openssl"
+      ]
+    },
+    "nlohmann-json",
+    "gtest"
+  ]
 }

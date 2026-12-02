@@ -1,182 +1,122 @@
 # CS3460 Project - GitHub Crawler
 
-## System Design for Refactoring
+## Final Milestone: Implementation and Evaluation
 
 **Project:** CS3460 GitHub Crawler  
-**Design status:** Proposed design for the final refactoring milestone
+**Document status:** Updated to describe the refactored implementation and its automated test suite. Test execution results must be recorded from the target development environment before final submission.
 
 ## Overview
 
-This document describes the requirements, proposed object-oriented design, and planned tests for the GitHub Crawler. The system has two workflows. The collection workflow searches the GitHub REST API, converts the response into `Repository` values, displays the collected metadata, and saves a local dataset. The analysis workflow reads that saved dataset without making another GitHub request, filters and sorts the repository values, selects the top N results, displays them, and exports the same selected collection as JSON or CSV.
+The GitHub Crawler is a C++20 command-line application with two workflows. The collection workflow searches the GitHub REST API, converts the response into shared `Repository` values, reports the returned metadata, and saves a local JSON dataset. The analysis workflow reads that saved dataset without contacting GitHub, filters and sorts the repository values, selects the top N results, reports them, and exports the same selected collection as JSON or CSV.
 
-The design builds on the working implementation thus far. The final refactoring implemented later will preserve the existing `Repository` data model and the two workflows while making responsibilities more explicit. In particular, the current local-loading function will become a `DataLoader` class, and the current `RepositoryStore` responsibilities will be separated into reporting and export classes.
+The final implementation separates network communication, API parsing, local loading, analysis, reporting, and export. `RepositoryApplication` coordinates the workflows. JSON and CSV output are implemented through a common polymorphic exporter interface and selected by `ExporterFactory`.
 
 ## 1. Requirements Analysis
 
-The requirements below describe observable behavior that can be verified with component and integration tests.
+The requirements state observable system behavior and are referenced by the tests in Section 3.
 
 | ID | Requirement |
 |---|---|
-| **R1 - Repository collection** | The system shall accept a configurable GitHub repository search query and request between 1 and 100 public repositories from the GitHub REST Search API. A GitHub token may be supplied through the `GITHUB_TOKEN` environment variable; the program shall not require a token for public searches. |
-| **R2 - API response parsing** | The system shall convert each returned repository item into the shared `Repository` value type, including owner, name, description, stars, forks, language, size, update time, and HTML URL. Null description and language values shall be represented as empty strings. |
-| **R3 - Collection output and persistence** | During collection, the system shall display the required metadata for each returned repository and save the collected `Repository` values as a valid JSON array in `repositories.json`. |
-| **R4 - Local dataset loading** | The analysis workflow shall load the existing `repositories.json` file into `std::vector<Repository>` without sending a request to GitHub. A missing, malformed, non-array, or structurally invalid dataset shall produce a clear error. |
-| **R5 - Repository filtering** | The analyzer shall support a minimum-star filter and an optional exact-match programming-language filter. An empty language option shall allow repositories in any language. |
-| **R6 - Repository sorting** | The analyzer shall sort the filtered values in descending order by stars, forks, or update time. Equal primary sort values shall be ordered deterministically by owner and then repository name. |
-| **R7 - Top-N selection** | The analyzer shall apply the top-N limit after filtering and sorting. It shall return exactly N values when at least N values match, or all matching values when fewer than N match. A top-N value of zero shall return an empty selection. |
-| **R8 - Analysis reporting and export** | The system shall display the selected repositories and export exactly that same selected collection to JSON or CSV. Each export shall contain all nine `Repository` metadata fields. CSV values containing commas, quotes, or line breaks shall be escaped correctly. |
-| **R9 - Command-line configuration and errors** | The command-line interface shall expose collection and analysis options, reject unsupported sort keys or export formats, and report invalid arguments or file/request failures without silently producing an incorrect result. |
+| **R1 - Repository collection** | The system shall accept a configurable GitHub repository search query and request between 1 and 100 public repositories from the GitHub REST Search API. A token may be supplied through `GITHUB_TOKEN`; public searches shall not require a token. |
+| **R2 - API response parsing** | The system shall convert returned repository items into the shared `Repository` value type, including owner, name, description, stars, forks, language, size, update time, and HTML URL. Null description and language values shall become empty strings. |
+| **R3 - Collection output and persistence** | During collection, the system shall display repository metadata and save collected `Repository` values as a valid JSON array. |
+| **R4 - Local dataset loading** | The analysis workflow shall load the local dataset into `std::vector<Repository>` without sending a GitHub request. Missing, malformed, non-array, or structurally invalid datasets shall produce a clear error. |
+| **R5 - Repository filtering** | The analyzer shall support a minimum-star filter and an optional exact-match programming-language filter. An empty language option shall permit any language. |
+| **R6 - Repository sorting** | The analyzer shall sort filtered values in descending order by stars, forks, or update time. Equal primary values shall be ordered deterministically by owner and then repository name. |
+| **R7 - Top-N selection** | The analyzer shall apply top N after filtering and sorting. It shall return N values when at least N match, all matching values when fewer than N match, and an empty result when N is zero. |
+| **R8 - Analysis reporting and export** | The system shall report the selected repositories and export exactly the same selected collection to JSON or CSV. Both formats shall contain all nine `Repository` fields. CSV fields containing commas, quotes, or line breaks shall be escaped. |
+| **R9 - Command-line configuration and errors** | The command-line interface shall expose collection and analysis options, reject unsupported sort keys or formats, and report invalid arguments and request/file failures. |
 
-### Workflow summary
-
-The collection and analysis workflows are intentionally separate. Milestone 1 creates or refreshes the local dataset; Milestone 2 and the final implementation analyze that dataset locally.
-
-```mermaid
-flowchart TD
-    A[Collection command and SearchOptions] --> B[GitHubClient]
-    B --> C[GitHub REST Search API]
-    C --> D[RepositoryParser]
-    D --> E[Repository collection]
-    E --> F[RepositoryReporter]
-    E --> G[JSON exporter]
-    G --> H[repositories.json]
-
-    H --> I[DataLoader]
-    I --> J[Repository collection]
-    J --> K[RepositoryAnalyzer]
-    K --> L[Filter]
-    L --> M[Sort]
-    M --> N[Top N]
-    N --> O[Selected repository collection]
-    O --> P[RepositoryReporter]
-    O --> Q[ExporterFactory]
-    Q --> R[JSON or CSV exporter]
-    R --> S[selected output file]
-```
-
-## 2. System Design
+## 2. System Design and Implementation
 
 ### 2.1 Design approach
 
-The proposed design follows the separation of concerns and encapsulation. Network communication, API parsing, local file loading, analysis, console reporting, and file export are separate responsibilities. `main()` will handle command-line arguments and delegate the requested operation to a `RepositoryApplication` coordinator. It will not contain HTTP requests, JSON field extraction, filtering loops, sorting logic, or CSV formatting.
+The final implementation follows separation of concerns and encapsulation. `main.cpp` parses command-line arguments and delegates work to `RepositoryApplication`; it does not implement HTTP requests, JSON field extraction, sorting, or CSV formatting. The `Repository` type is the single data representation shared by both workflows. `SearchOptions` and `AnalysisOptions` carry configuration values.
 
-The existing `Repository` struct remains the single representation of repository metadata across both workflows. `SearchOptions` and `AnalysisOptions` remain small value types that carry configuration rather than behavior. This avoids duplicate repository models and keeps the JSON dataset produced by the collection compatible with the local analysis workflow.
+The implementation retains the architecture proposed in the Milestone 3 design. The main implementation refinements are that `RepositoryApplication` owns its collaborating service objects directly, the `ExporterFactory` is the construction point for the two export formats, and the GitHub API base URL is constructor-injectable to support local HTTP tests.
 
-### 2.2 Major classes and responsibilities
+### 2.2 Classes and responsibilities
 
 | Class / type | Responsibility and important data | Main interface |
 |---|---|---|
-| **`Repository`** | Shared value type for one repository: `owner`, `name`, `description`, `stars`, `forks`, `language`, `size`, `updated_at`, and `url`. It is used by collection, loading, analysis, reporting, and export. | Data members; no service behavior. |
-| **`SearchOptions`** | Carries the GitHub search query and requested count (default 100). | `query`, `count`. |
-| **`AnalysisOptions`** | Carries local analysis settings: minimum stars, optional language, sort key, and top-N limit. | `min_stars`, `language`, `sort_key`, `top_n`. |
-| **`GitHubClient`** | Owns responsibility for making the HTTPS request to GitHub. Builds the search path and headers, optionally reads `GITHUB_TOKEN`, checks the HTTP result, and returns the response body. Its API base URL will be configurable (defaulting to `https://api.github.com`) so tests can direct requests to a local test server. | `searchRepositories(const SearchOptions&)`; constructor accepts an optional base URL. |
-| **`RepositoryParser`** | Converts GitHub's API response JSON into `std::vector<Repository>`. Handles nullable description and language fields and reports invalid response structures. | `parse(const std::string&)`. |
-| **`DataLoader`** | Reads the M1 local dataset from a filesystem path, verifies that the top-level JSON value is an array, and reconstructs `Repository` values. It does not use `GitHubClient`. | `load(const std::filesystem::path&)`. |
-| **`RepositoryAnalyzer`** | Applies filters, sorts using named comparison functions, and truncates the sorted result to top N. It does not print or write files. | `analyze(const std::vector<Repository>&, const AnalysisOptions&)`. |
-| **`RepositoryReporter`** | Produces human-readable collection details and an analysis summary/table on standard output. It does not change repository data or write export files. | `printCollection(...)`, `printAnalysis(...)`. |
-| **`RepositoryExporter`** | Abstract interface for writing a selected repository collection to a file. | `exportRepositories(const std::vector<Repository>&, const std::filesystem::path&)`. |
-| **`JsonRepositoryExporter`** | Serializes the supplied repository values as a JSON array using nlohmann/json. | Implements `exportRepositories(...)`. |
-| **`CsvRepositoryExporter`** | Writes the same repository fields as CSV and correctly escapes special field contents. | Implements `exportRepositories(...)`. |
-| **`ExporterFactory`** | Creates the exporter corresponding to the requested format (`json` or `csv`). Keeps format selection out of the analysis and reporting logic. | `create(const std::string&)`. |
-| **`RepositoryApplication`** | Coordinates the collection and analysis use cases. It invokes the service classes in the required order and passes the selected vector unchanged to reporting and export. | `collect(const SearchOptions&)`, `analyze(const AnalysisOptions&, ...)`. |
-
-`RepositoryApplication` coordinates the workflow but does not implement the details of HTTP, JSON parsing, sorting, or output formatting. The individual services can therefore be tested independently.
+| **`Repository`** | Shared value type for one repository: `owner`, `name`, `description`, `stars`, `forks`, `language`, `size`, `updated_at`, and `url`. | Public data members; passed by value or const reference. |
+| **`SearchOptions`** | Holds GitHub query text and requested count (default 100). | `query`, `count`. |
+| **`AnalysisOptions`** | Holds minimum stars, optional language, sort key, and top-N limit. | `min_stars`, `language`, `sort_key`, `top_n`. |
+| **`GitHubClient`** | Makes the HTTPS request, constructs the path and headers, optionally reads `GITHUB_TOKEN`, and checks the response status. Stores an injectable `base_url_` that defaults to GitHub. | Constructor `GitHubClient(std::string base_url)`; `searchRepositories(const SearchOptions&)`. |
+| **`RepositoryParser`** | Parses GitHub Search API JSON into `std::vector<Repository>`, including nullable description and language values. | `parse(const std::string&)`. |
+| **`DataLoader`** | Reads the saved local JSON array and reconstructs repository values. Does not use `GitHubClient`. | `load(const std::filesystem::path&)`. |
+| **`RepositoryAnalyzer`** | Filters by stars/language, sorts with named comparison functions, and applies top N. Does not perform I/O. | `analyze(const std::vector<Repository>&, const AnalysisOptions&)`. |
+| **`RepositoryReporter`** | Prints collection details and analysis summaries/tables to standard output. Does not serialize or write files. | `printCollection(...)`, `printAnalysis(...)`. |
+| **`RepositoryExporter`** | Abstract interface for exporting a repository collection to a filesystem path. | Virtual `exportRepositories(...)`; virtual destructor. |
+| **`JsonRepositoryExporter`** | Serializes the supplied collection as a JSON array with nlohmann/json. | Overrides `exportRepositories(...)`. |
+| **`CsvRepositoryExporter`** | Serializes the same repository fields as CSV and escapes commas, quotes, and line breaks. | Overrides `exportRepositories(...)`. |
+| **`ExporterFactory`** | Constructs a JSON or CSV exporter based on the requested format. | Static `create(const std::string&)`, returning `std::unique_ptr<RepositoryExporter>`. |
+| **`RepositoryApplication`** | Coordinates collection and local analysis. Owns the client, parser, loader, analyzer, and reporter; passes the selected collection unchanged to the exporter. | `collect(...)`, `analyze(...)`. |
 
 ### 2.3 Class relationships
 
-The diagram shows the proposed dependencies. `RepositoryApplication` uses the service classes to coordinate a workflow. `JsonRepositoryExporter` and `CsvRepositoryExporter` implement the common `RepositoryExporter` interface. The `ExporterFactory` creates one of those concrete implementations based on the requested format. `Repository` is a shared value type passed between components; it is not owned exclusively by any one service.
+`RepositoryApplication` uses composition: its private members are the service objects required to coordinate collection and analysis. The services exchange `Repository` values but do not own each other's state. `JsonRepositoryExporter` and `CsvRepositoryExporter` inherit from `RepositoryExporter` and override its virtual export function. `ExporterFactory` returns the base interface through a smart pointer, so the application can call the same interface regardless of the selected format.
 
 ```mermaid
 classDiagram
     direction LR
-
     class Repository {
-        +string owner
-        +string name
-        +string description
-        +uint64_t stars
-        +uint64_t forks
-        +string language
-        +uint64_t size
-        +string updated_at
-        +string url
+      +string owner
+      +string name
+      +string description
+      +uint64_t stars
+      +uint64_t forks
+      +string language
+      +uint64_t size
+      +string updated_at
+      +string url
     }
-
-    class SearchOptions {
-        +string query
-        +size_t count
-    }
-
-    class AnalysisOptions {
-        +uint64_t min_stars
-        +string language
-        +string sort_key
-        +size_t top_n
-    }
-
+    class SearchOptions
+    class AnalysisOptions
     class RepositoryApplication {
-        -GitHubClient github_client_
-        -RepositoryParser parser_
-        -DataLoader loader_
-        -RepositoryAnalyzer analyzer_
-        -RepositoryReporter reporter_
-        +collect(options) int
-        +analyze(options, input, format, output) int
+      -GitHubClient github_client_
+      -RepositoryParser parser_
+      -DataLoader loader_
+      -RepositoryAnalyzer analyzer_
+      -RepositoryReporter reporter_
+      +collect(options, dataset_path) int
+      +analyze(options, input, format, output) int
     }
-
     class GitHubClient {
-        -string base_url_
-        +GitHubClient(base_url)
-        +searchRepositories(options) optional~string~
+      -string base_url_
+      +searchRepositories(options) optional~string~
     }
-
     class RepositoryParser {
-        +parse(body) vector~Repository~
+      +parse(response_body) vector~Repository~
     }
-
     class DataLoader {
-        +load(path) vector~Repository~
+      +load(path) vector~Repository~
     }
-
     class RepositoryAnalyzer {
-        +analyze(input, options) vector~Repository~
-        -matchesFilters(repository, options) bool
+      +analyze(input, options) vector~Repository~
     }
-
     class RepositoryReporter {
-        +printCollection(repositories) void
-        +printAnalysis(loadedCount, options, selected) void
+      +printCollection(repositories) void
+      +printAnalysis(count, options, selected) void
     }
-
     class RepositoryExporter {
-        <<interface>>
-        +exportRepositories(repositories, path) void
+      <<interface>>
+      +exportRepositories(repositories, path) void
     }
-
-    class JsonRepositoryExporter {
-        +exportRepositories(repositories, path) void
-    }
-
-    class CsvRepositoryExporter {
-        +exportRepositories(repositories, path) void
-    }
-
+    class JsonRepositoryExporter
+    class CsvRepositoryExporter
     class ExporterFactory {
-        +create(format) unique_ptr~RepositoryExporter~
+      +create(format) unique_ptr~RepositoryExporter~
     }
-
-    RepositoryApplication --> GitHubClient : uses
-    RepositoryApplication --> RepositoryParser : uses
-    RepositoryApplication --> DataLoader : uses
-    RepositoryApplication --> RepositoryAnalyzer : uses
-    RepositoryApplication --> RepositoryReporter : uses
-    RepositoryApplication ..> ExporterFactory : requests exporter
-    ExporterFactory ..> RepositoryExporter : creates
-    RepositoryExporter <|.. JsonRepositoryExporter
-    RepositoryExporter <|.. CsvRepositoryExporter
-    GitHubClient ..> SearchOptions
-    RepositoryApplication ..> SearchOptions
-    RepositoryApplication ..> AnalysisOptions
+    RepositoryApplication *-- GitHubClient
+    RepositoryApplication *-- RepositoryParser
+    RepositoryApplication *-- DataLoader
+    RepositoryApplication *-- RepositoryAnalyzer
+    RepositoryApplication *-- RepositoryReporter
+    JsonRepositoryExporter ..|> RepositoryExporter
+    CsvRepositoryExporter ..|> RepositoryExporter
+    ExporterFactory ..> JsonRepositoryExporter : creates
+    ExporterFactory ..> CsvRepositoryExporter : creates
     RepositoryParser ..> Repository : creates
     DataLoader ..> Repository : creates
     RepositoryAnalyzer ..> Repository : filters and orders
@@ -184,11 +124,9 @@ classDiagram
     RepositoryExporter ..> Repository : serializes
 ```
 
-### 2.4 Representative C++ interfaces
+### 2.4 Representative interfaces
 
-The following declarations illustrate the important boundaries. They are representative design interfaces; the final refactoring may adjust parameter names or const qualifications while preserving the responsibilities described above.
-
-**Shared model and options**
+The shared data model and options remain simple value types:
 
 ```cpp
 struct Repository {
@@ -204,7 +142,7 @@ struct Repository {
 };
 
 struct SearchOptions {
-    std::string query;
+    std::string query{"stars:>0"};
     std::size_t count{100};
 };
 
@@ -216,59 +154,15 @@ struct AnalysisOptions {
 };
 ```
 
-**GitHub request and API parsing**
-
-```cpp
-class GitHubClient {
-private:
-    std::string base_url_;
-
-public:
-    explicit GitHubClient(
-        std::string base_url = "https://api.github.com");
-
-    std::optional<std::string> searchRepositories(
-        const SearchOptions& options) const;
-};
-
-class RepositoryParser {
-public:
-    std::vector<Repository> parse(
-        const std::string& response_body) const;
-};
-```
-
-The configurable base URL defaults to GitHub in normal operation. A test can provide a local HTTP test server instead, allowing request success and failure behavior to be checked without relying on external network access.
-
-**Local loading and analysis**
-
-```cpp
-class DataLoader {
-public:
-    std::vector<Repository> load(
-        const std::filesystem::path& path) const;
-};
-
-class RepositoryAnalyzer {
-public:
-    std::vector<Repository> analyze(
-        const std::vector<Repository>& input,
-        const AnalysisOptions& options) const;
-};
-```
-
-The analyzer will retain named comparator functions for stars, forks, and update time. It will apply operations in the required order: filter, sort, then top-N selection. Owner and repository name will provide deterministic tie-breaking.
-
-**Exporter interface and factory**
+The exporter abstraction and its concrete implementations are:
 
 ```cpp
 class RepositoryExporter {
 public:
+    virtual ~RepositoryExporter() = default;
     virtual void exportRepositories(
         const std::vector<Repository>& repositories,
         const std::filesystem::path& path) const = 0;
-
-    virtual ~RepositoryExporter() = default;
 };
 
 class JsonRepositoryExporter final : public RepositoryExporter {
@@ -284,101 +178,175 @@ public:
         const std::vector<Repository>& repositories,
         const std::filesystem::path& path) const override;
 };
+```
 
+The factory and application use the interface rather than depending on a concrete format:
+
+```cpp
 class ExporterFactory {
 public:
     static std::unique_ptr<RepositoryExporter> create(
         const std::string& format);
 };
-```
 
-The factory returns a polymorphic exporter. The calling code only needs the `RepositoryExporter` interface and does not need to know which concrete exporter was constructed.
+class RepositoryApplication {
+private:
+    GitHubClient github_client_;
+    RepositoryParser parser_;
+    DataLoader loader_;
+    RepositoryAnalyzer analyzer_;
+    RepositoryReporter reporter_;
+
+public:
+    explicit RepositoryApplication(
+        std::string github_base_url = "https://api.github.com");
+    int collect(const SearchOptions& options,
+                const std::filesystem::path& dataset_path = "repositories.json") const;
+    int analyze(const AnalysisOptions& options,
+                const std::filesystem::path& input_path = "repositories.json",
+                const std::string& format = "json",
+                const std::filesystem::path& output_path = "selected.json") const;
+};
+```
 
 ### 2.5 Class interactions
 
-**Collection workflow (R1-R3).** The command-line layer parses the collection command into `SearchOptions` and calls `RepositoryApplication::collect()`. The application asks `GitHubClient` for the API response. If the request succeeds, `RepositoryParser` converts the response into `Repository` values. `RepositoryReporter` displays the collection details, and the JSON exporter writes those values to `repositories.json`. A request or parse error is reported and prevents an incomplete dataset from being treated as a successful collection.
+**Collection (R1-R3).** The CLI creates `SearchOptions` and calls `RepositoryApplication::collect()`. The application asks `GitHubClient` for the response. `RepositoryParser` converts the response into repository values. `RepositoryReporter` prints the collection details, then `ExporterFactory` creates the JSON exporter, which writes the dataset. The API base URL can be changed in tests to use a local HTTP server instead of GitHub.
 
-**Local analysis workflow (R4-R8).** The command-line layer creates `AnalysisOptions` and supplies the input path, output format, and output path to `RepositoryApplication::analyze()`. The application asks `DataLoader` to read the local dataset. It passes the resulting vector to `RepositoryAnalyzer`, which filters, sorts, and applies top N. The application then passes the same selected vector to `RepositoryReporter` and to the exporter returned by `ExporterFactory`. The exporter does not reload the original dataset or repeat the analysis. This ensures the terminal report and output file represent exactly the same selection.
+**Local analysis (R4-R8).** The CLI passes `AnalysisOptions`, the input path, format, and output path to `RepositoryApplication::analyze()`. The application calls `DataLoader`, then `RepositoryAnalyzer`, which performs filter, sort, and top-N in that order. The same selected vector is sent to `RepositoryReporter` and the exporter created by `ExporterFactory`. The exporter does not reload the original dataset or repeat analysis.
 
 ```mermaid
 sequenceDiagram
     actor User
-    participant CLI as main / CLI
+    participant CLI as main
     participant App as RepositoryApplication
     participant Loader as DataLoader
     participant Analyzer as RepositoryAnalyzer
     participant Reporter as RepositoryReporter
     participant Factory as ExporterFactory
     participant Exporter as JSON or CSV exporter
-
-    User->>CLI: Run analysis options
-    CLI->>App: analyze(options, input, format, output)
+    User->>CLI: Analysis options
+    CLI->>App: analyze(options, paths, format)
     App->>Loader: load(input path)
-    Loader-->>App: repository vector
+    Loader-->>App: vector~Repository~
     App->>Analyzer: analyze(repositories, options)
-    Analyzer-->>App: selected repositories
-    App->>Reporter: printAnalysis(loaded count, options, selected)
+    Analyzer-->>App: selected vector
+    App->>Reporter: printAnalysis(..., selected)
     App->>Factory: create(format)
-    Factory-->>App: RepositoryExporter
+    Factory-->>App: unique_ptr~RepositoryExporter~
     App->>Exporter: exportRepositories(selected, output path)
-    Exporter-->>App: completed or file error
-    App-->>CLI: success or error status
-    CLI-->>User: Report and export result
+    App-->>CLI: return status
+    CLI-->>User: report and export result
 ```
 
-### 2.6 Optional design pattern: Factory
+### 2.6 C++ language features
 
-The proposed refactoring uses the **Factory pattern** for output-format selection. In the current implementation, the store contains separate JSON and CSV operations, and the command-line workflow chooses which method to call. This is manageable for two formats, but format selection and serialization are coupled to the same store class.
+| Course feature | Application in this project |
+|---|---|
+| Classes and encapsulation | Services expose focused public methods and keep internal state, such as `GitHubClient::base_url_`, private. |
+| Constructors and destructors | `GitHubClient` and `RepositoryApplication` have explicit constructors; exporter polymorphism is supported by a virtual base destructor. |
+| Composition | `RepositoryApplication` owns its client, parser, loader, analyzer, and reporter as private members. |
+| Inheritance and runtime polymorphism | JSON and CSV exporters derive from `RepositoryExporter` and override its virtual method. |
+| Smart pointers | `ExporterFactory::create()` returns `std::unique_ptr<RepositoryExporter>`, giving the selected concrete exporter automatic lifetime management. |
+| Exception handling | Parsing, loading, unsupported factory formats, and file output report failures with exceptions; `main()` catches exceptions and prints an error. |
+| STL containers and algorithms | `std::vector<Repository>` stores records; `std::sort` and named comparison functions implement descending sort and deterministic tie-breaking. |
 
-`ExporterFactory` will centralize the decision to create a `JsonRepositoryExporter` or `CsvRepositoryExporter`. Both concrete exporters implement `RepositoryExporter`, so `RepositoryApplication` uses the same interface regardless of format. Adding another export format later would require a new exporter and a factory case, without changing filtering, sorting, top-N selection, or reporting.
+Operator overloading is not needed for the repository's current operations and is therefore not added artificially.
 
-The pattern is useful here because JSON and CSV are alternative implementations of one output responsibility. It is not being added merely as a label: it removes format-specific branching from the application workflow and gives each exporter one focused responsibility. The final milestone will implement and test the factory and both concrete exporters.
+### 2.7 Factory pattern
 
-## 3. Test Design
+The Factory pattern is implemented for export-format selection. `ExporterFactory` creates either `JsonRepositoryExporter` or `CsvRepositoryExporter` and returns it as `std::unique_ptr<RepositoryExporter>`. `RepositoryApplication` then invokes `exportRepositories()` without branching on format-specific serialization details. This keeps output-format construction separate from the application workflow and allows another format to be added by implementing the common interface and extending the factory.
 
-The planned tests verify observable behavior at the component and workflow levels. Tests will use small, known JSON fixtures and temporary output files so most cases do not depend on network access or the live GitHub service. The tests are designs only; actual results and pass/fail status will be recorded after implementation in the final milestone.
+## 3. Test Design and Implementation
 
-### 3.1 Planned test cases
+The automated suite uses GoogleTest for component and integration tests. CTest also launches the actual command-line executable for invalid-argument checks. Temporary directories and known JSON fixtures keep the tests repeatable. A local cpp-httplib server exercises GitHub request handling without relying on the live GitHub service or API rate limits.
 
-| Test | Target | Input / setup | Expected result |
+### 3.1 Test cases
+
+| ID | Target | Input / setup | Expected result |
 |---|---|---|---|
-| **T1 - Search option validation (R1)** | `GitHubClient` | Try counts of 1, 100, 0, and 101. | Counts 1 and 100 are accepted; 0 and 101 are rejected with a clear error. |
-| **T2 - API response parsing (R2)** | `RepositoryParser` | Parse a fixture response containing two repository items with all metadata fields. | Two `Repository` values are produced with each field mapped to the correct value. |
-| **T3 - Nullable API fields (R2)** | `RepositoryParser` | Parse an item whose `description` and `language` fields are JSON null. | Both corresponding C++ strings are empty; parsing succeeds. |
-| **T4 - Invalid API response (R2)** | `RepositoryParser` | Supply malformed JSON or a valid JSON object without an `items` array. | Parsing fails with a clear error; no partial collection is saved. |
-| **T5 - Collection persistence (R3)** | Collection application / JSON exporter | Provide a known vector of repositories and write it to a temporary JSON file. | The file is a valid JSON array containing the nine expected fields and the same repository values. |
-| **T6 - Load valid dataset (R4)** | `DataLoader` | Load a fixture containing two valid repository objects. | Two `Repository` values are returned and their fields match the fixture. |
-| **T7 - Invalid dataset files (R4)** | `DataLoader` | Try a nonexistent file, malformed JSON, a top-level object instead of an array, and an object missing a required field. | Each invalid input produces a clear error; no invalid repository collection is returned. |
-| **T8 - Minimum-star boundary (R5)** | `RepositoryAnalyzer` | Use repositories with 999, 1000, and 1001 stars; set `min_stars` to 1000. | The 1000- and 1001-star repositories remain; the 999-star repository is excluded. |
-| **T9 - Language filter (R5)** | `RepositoryAnalyzer` | Use repositories with languages `C++`, `Python`, and empty language; test `language = "C++"` and then an empty language option. | The exact `C++` run returns only C++ repositories; the empty option permits all languages. |
-| **T10 - Stars, forks, and update sorting (R6)** | `RepositoryAnalyzer` | Use a fixture with deliberately different star counts, fork counts, and ISO-formatted update times. Run each sort key. | Each mode returns descending values for its selected field. |
-| **T11 - Deterministic sort ties (R6)** | `RepositoryAnalyzer` | Give multiple repositories the same primary sort value but different owners and names; repeat the analysis. | Tied repositories are ordered by owner and then name, and repeated runs produce the same order. |
-| **T12 - Top-N boundaries (R7)** | `RepositoryAnalyzer` | Test top N values of 3, 10, and 0 against a filtered collection of five repositories. | N=3 returns three; N=10 returns all five; N=0 returns an empty vector. |
-| **T13 - No filter matches (R5, R7)** | `RepositoryAnalyzer` | Set a minimum-star threshold or language that matches no fixture repository. | The selected vector is empty; reporting states that no repositories matched; export contains an empty collection (plus a CSV header when applicable). |
-| **T14 - Reporter output (R8)** | `RepositoryReporter` | Pass a known selected vector and capture standard output. | The report contains the expected table headings, selected repository names, stars, forks, languages, and update times; it reports the selected count. |
-| **T15 - JSON exporter consistency (R8)** | `JsonRepositoryExporter` | Export a known selected vector, parse the output file, and compare its objects with the supplied vector. | The output is a valid JSON array containing exactly the selected repositories and all nine fields. |
-| **T16 - CSV escaping and fields (R8)** | `CsvRepositoryExporter` | Export repositories whose descriptions contain commas, quotes, and line breaks. | The CSV is parseable; special values are escaped correctly and every data row contains the nine fields. |
-| **T17 - Exporter factory (R8, Factory)** | `ExporterFactory` | Request `json`, `csv`, and an unsupported format. | The factory creates the corresponding concrete exporter for JSON and CSV; an unsupported format produces a clear error. |
-| **T18 - End-to-end local analysis (R4-R9)** | `RepositoryApplication` | Supply a temporary M1-style dataset, minimum-star and language filters, a sort key, top N, and a selected export format. | The application loads locally, selects the expected rows, reports them, and exports exactly the same rows. The analysis path does not invoke `GitHubClient`. |
-| **T19 - Command-line validation (R9)** | CLI / application | Provide a missing option value, invalid number, unsupported sort key, and unsupported format. | Each invalid invocation exits unsuccessfully and prints a useful error instead of silently using an unintended setting. |
-| **T20 - Collection request failure (R1, R3)** | `GitHubClient` / collection application | Configure `GitHubClient` to use a local test HTTP server that returns a non-200 response, or make the test server unavailable. | The failure is reported; collection stops and does not claim a successful new dataset was saved. |
+| **T1** | `GitHubClient` / R1 | Use a local HTTP server; request counts 1, 100, 0, and 101. | Counts 1 and 100 reach the server and succeed; 0 and 101 are rejected without a request. |
+| **T2** | `RepositoryParser` / R2 | Parse two API items with all metadata fields. | Two repository values are created with the expected fields. |
+| **T3** | `RepositoryParser` / R2 | Parse null `description` and `language`. | Both fields become empty strings. |
+| **T4** | `RepositoryParser` / R2 | Pass malformed JSON, a response without `items`, and an incomplete item. | Each invalid response raises a clear parsing error. |
+| **T5** | Collection application / R3 | Point `GitHubClient` at a local test server; collect two known API items into a temporary file. | Collection reports two records and writes a valid JSON array with both records. |
+| **T6** | `DataLoader` / R4 | Load a valid two-object repository JSON array. | Two repository values are returned with matching field values. |
+| **T7** | `DataLoader` / R4 | Try a missing file, malformed JSON, top-level object, and object missing required fields. | Each input raises an error; no invalid repository vector is returned. |
+| **T8** | `RepositoryAnalyzer` / R5 | Test 999, 1000, and 1001 stars with `min_stars=1000`. | 1000 and 1001 remain; 999 is excluded. |
+| **T9** | `RepositoryAnalyzer` / R5 | Test `C++`, `Python`, and empty language values. | Exact `C++` selection returns only C++; empty language permits all. |
+| **T10** | `RepositoryAnalyzer` / R6 | Sort known rows by stars, forks, and ISO update time. | Each result is descending by the requested field. |
+| **T11** | `RepositoryAnalyzer` / R6 | Use equal primary sort values with different owners and names; repeat. | Ties sort by owner/name, and repeated results have the same order. |
+| **T12** | `RepositoryAnalyzer` / R7 | Select top 3, top 10, and top 0 from five matches. | Returns 3, 5, and 0 records respectively. |
+| **T13** | Analyzer / reporter / exporters, R5, R7 | Choose filters that match nothing and report/export the empty result. | The selected vector is empty; the reporter explains no matches; JSON is `[]` and CSV contains its header only. |
+| **T14** | `RepositoryReporter` / R8 | Capture output for a known selected vector. | Table headings, repository details, and selected count are printed. |
+| **T15** | `JsonRepositoryExporter` / R8 | Export a known two-repository selection and parse the output. | JSON array contains exactly the two selected records and all nine fields. |
+| **T16** | `CsvRepositoryExporter` / R8 | Export a description and owner containing comma, quote, and newline characters. | CSV quotes and escapes those values; all nine metadata columns are present. |
+| **T17** | `ExporterFactory` / R8 | Request `json`, `csv`, and an unsupported format. | Factory returns the appropriate concrete exporter or throws for an unsupported format. |
+| **T18** | `RepositoryApplication` / R4-R9 | Analyze a temporary dataset with star/language filters, fork sorting, top 1, and JSON export. Configure an unreachable GitHub URL. | Analysis succeeds without a GitHub request; report and file contain the same selected record. |
+| **T19** | CLI / R9 | Run with missing option value, invalid integer, unsupported sort key, and unsupported export format. | Each invalid invocation exits with a nonzero status. |
+| **T20** | `GitHubClient` / R1, R3 | Local test server responds with HTTP 403. | Client returns failure and does not treat the response as a successful collection. |
 
-### 3.2 Coverage and evaluation plan
+The GoogleTest source contains 22 focused test cases for service behavior (the T13 empty-result checks are split across analyzer, reporter, and exporter tests, with one additional analyzer sort-key validation case). T19 is implemented as four CTest process-level checks against the real executable. Together, CTest discovers 26 test entries.
 
-| Requirement | Supporting tests | Evidence to record in the final milestone |
+### 3.2 Requirements coverage
+
+| Requirement | Tests | Evidence |
 |---|---|---|
-| **R1 - Repository collection** | T1, T20 | Accepted count boundaries, request outcome, and clear handling of request failure. |
-| **R2 - API response parsing** | T2-T4 | Correct field mapping, null handling, and rejection of invalid API responses. |
-| **R3 - Collection output and persistence** | T5, T20 | Collection details and a valid saved JSON array with the expected records. |
-| **R4 - Local dataset loading** | T6, T7, T18 | Loaded record count, reconstructed values, and errors for invalid files. |
-| **R5 - Repository filtering** | T8, T9, T13, T18 | Every selected record meets the requested star and language filters. |
-| **R6 - Repository sorting** | T10, T11, T18 | Descending order for each sort key and deterministic ties. |
-| **R7 - Top-N selection** | T12, T13, T18 | Correct result count for zero, fewer-than-N, and at-least-N cases. |
-| **R8 - Reporting and export** | T14-T18 | Reported rows and exported JSON/CSV records are identical; CSV escaping is valid. |
-| **R9 - Command-line configuration and errors** | T1, T17-T20 | Supported options work, invalid options fail clearly, and collection and analysis modes remain separate. |
+| **R1 - Collection** | T1, T20 | Valid count boundaries, invalid count rejection, and HTTP error handling. |
+| **R2 - Parsing** | T2-T4 | Complete field mapping, null handling, and invalid response rejection. |
+| **R3 - Persistence** | T5, T20 | Successful collection writes a valid local array; failed requests do not produce a successful collection. |
+| **R4 - Loading** | T6, T7, T18 | Valid dataset reconstruction, invalid file errors, and local-only integration. |
+| **R5 - Filtering** | T8, T9, T13, T18 | Minimum-star boundary and exact/empty language filter behavior. |
+| **R6 - Sorting** | T10, T11, T18 | Three descending sort modes and deterministic tie order. |
+| **R7 - Top N** | T12, T13, T18 | Zero, fewer-than-N, and N-result boundaries. |
+| **R8 - Report/export** | T5, T13-T18 | Console output, JSON/CSV serialization, CSV escaping, factory selection, and same-selection integration. |
+| **R9 - CLI/error behavior** | T1, T17-T20 | Invalid input exits, unknown format rejection, and API failure handling. |
 
-The component tests use controlled fixtures to make expected values deterministic. The end-to-end analysis test uses a temporary local dataset, so it can verify loading, filtering, sorting, reporting, factory selection, and export without GitHub availability or rate limits. For collection request tests, the configurable API base URL lets a local test HTTP server provide controlled success and failure responses without contacting GitHub. For the final milestone, each test will record its actual result and pass/fail status, with any failure linked to the component responsible for that behavior.
+### 3.3 Build and run the tests
+
+The test dependency is declared in `vcpkg.json` as `gtest`. CMake finds GoogleTest when `BUILD_TESTING` is enabled and builds `github_crawler_tests`. CTest discovers 22 GoogleTest cases and also runs four command-line failure checks, for 26 test entries in total.
+
+From the repository root, with CMake, Ninja, Clang++, and vcpkg installed and `VCPKG_ROOT` set:
+
+```bash
+./run_tests.sh
+```
+
+The script builds the application and test executable, then runs:
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+To run tests after an existing build without rebuilding:
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+## 4. Evaluation Results
+
+**Execution status at document preparation:** The test suite has been implemented, but its execution has not yet been verified in the user's Windows or Linux development environment. The document does not mark unexecuted tests as passing. The current artifact-preparation environment does not have the project's vcpkg-installed `cpp-httplib`, `nlohmann_json`, or GoogleTest packages available, so a complete build and CTest run could not be performed here.
+
+Run `./run_tests.sh` in the project environment and replace the pending entries below with the actual CTest results before submission.
+
+| Test group | Expected result | Actual result | Status |
+|---|---|---|---|
+| T1-T4: GitHub client and parser | Request validation and parser mapping/error tests pass. | Pending local execution. | Not run |
+| T5-T7: Collection persistence and data loading | Collection fixture persists correctly; valid and invalid datasets are handled. | Pending local execution. | Not run |
+| T8-T13: Repository analysis | Filters, sort orders, ties, top-N, and empty selections behave as specified. | Pending local execution. | Not run |
+| T14-T17: Reporting and exporters | Reporter output, JSON/CSV contents, CSV escaping, and factory behavior are correct. | Pending local execution. | Not run |
+| T18: End-to-end local analysis | The application reports and exports the same selected rows without a GitHub request. | Pending local execution. | Not run |
+| T19: Command-line validation | Four invalid CLI invocations exit unsuccessfully. | Pending local execution. | Not run |
+| T20: GitHub HTTP failure | A non-200 local test response is reported as a request failure. | Pending local execution. | Not run |
+
+### Remaining limitations
+
+- The collection workflow still depends on network access to GitHub when the `collect` command is used. The analysis workflow is local-only and is tested with temporary datasets.
+- GitHub Search API result availability and rate limits are controlled by GitHub; the test suite uses a local HTTP server and therefore does not measure live API availability.
+- The API version header and GitHub response schema may change in the future. The parser currently expects the fields documented in this project’s repository model.
+- Actual pass/fail results must be copied from the Windows and/or Linux CTest run. No test should be reported as passing until it has been executed.
 
 ## Conclusion
 
-This design retains the working collection and local-analysis behavior while making the responsibilities more cohesive. `Repository` remains the shared model, `RepositoryAnalyzer` remains independent of I/O, and reporting is separated from serialization. The Factory-based exporter design provides a common output interface for JSON and CSV. The planned tests cover normal cases, boundary values, malformed inputs, file errors, deterministic sorting, export consistency, and the complete local analysis workflow.
+The final implementation uses the object-oriented design proposed in Milestone 3: `RepositoryApplication` coordinates focused services, and the Factory pattern selects a polymorphic JSON or CSV exporter. Encapsulation, constructors/destructors, composition, inheritance, virtual functions, smart pointers, exceptions, and STL algorithms are used where they support the application's responsibilities. The automated suite is organized under `tests/` and covers the collection, parsing, loading, analysis, reporting, exporting, and CLI workflows. The remaining finalization step is to execute the suite in the project's configured development environment and record the observed results above.

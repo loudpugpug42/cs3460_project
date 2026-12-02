@@ -7,7 +7,7 @@ BUILD_DIR="build"
 for tool in cmake ninja clang++; do
     if ! command -v "$tool" >/dev/null 2>&1; then
         echo "Error: $tool was not found in PATH."
-        echo "Please install $tool and make it available in PATH."
+        echo "Install $tool and make it available in PATH."
         exit 1
     fi
 done
@@ -22,7 +22,7 @@ VCPKG_TOOLCHAIN="${VCPKG_ROOT%/}/scripts/buildsystems/vcpkg.cmake"
 
 if [[ ! -f "$VCPKG_TOOLCHAIN" ]]; then
     echo "Error: vcpkg CMake toolchain was not found:"
-    echo "$VCPKG_TOOLCHAIN"
+    echo "  $VCPKG_TOOLCHAIN"
     exit 1
 fi
 
@@ -34,6 +34,7 @@ echo "Using vcpkg root: $VCPKG_ROOT"
 cmake -S . -B "$BUILD_DIR" \
     -G Ninja \
     -DCMAKE_CXX_COMPILER=clang++ \
-    -DCMAKE_TOOLCHAIN_FILE="$VCPKG_TOOLCHAIN"
+    -DCMAKE_TOOLCHAIN_FILE="$VCPKG_TOOLCHAIN" \
+    -DBUILD_TESTING=ON
 
 cmake --build "$BUILD_DIR" --parallel

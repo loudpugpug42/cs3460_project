@@ -153,3 +153,21 @@ The default output for analysis is a JSON array containing only the repositories
 
 ### selected.csv
 When `--format csv` is specified, the selected repositories are exported as CSV. The JSON and CSV exporters receive the same selected repository collection and include the repository metadata fields listed above.
+
+## Automated Testing
+
+The project includes a GoogleTest suite for component and integration testing, plus CTest checks for command-line validation. Test dependencies are declared in `vcpkg.json` and installed automatically during CMake configuration.
+
+With Clang++, CMake, Ninja, vcpkg, and `VCPKG_ROOT` configured, build and run the tests from the repository root:
+
+```bash
+./run_tests.sh
+```
+
+To rerun the tests without rebuilding:
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+For details about test organization and coverage, see `TESTING.md`.
