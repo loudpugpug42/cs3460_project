@@ -1,0 +1,13 @@
+[
+  {
+    "owner": "test-owner",
+    "name": "test-repo",
+    "description": "CLI test fixture",
+    "stars": 1500,
+    "forks": 100,
+    "language": "C++",
+    "size": 256,
+    "updated_at": "2026-11-01T12:00:00Z",
+    "url": "https://github.com/test-owner/test-repo"
+  }
+]
