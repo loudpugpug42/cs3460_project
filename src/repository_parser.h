@@ -5,9 +5,7 @@
 #include <string>
 #include <vector>
 
-/**
- * @brief A class for parsing GitHub repository data.
- */
+/** @brief Converts a GitHub Search API response into repository values. */
 class RepositoryParser {
 public:
     std::vector<Repository> parse(const std::string& body) const;

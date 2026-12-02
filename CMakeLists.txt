@@ -9,9 +9,13 @@ add_executable(github_crawler
     src/main.cpp
     src/github_client.cpp
     src/repository_parser.cpp
-    src/repository_store.cpp
     src/data_loader.cpp
     src/repository_analyzer.cpp
+    src/repository_reporter.cpp
+    src/json_repository_exporter.cpp
+    src/csv_repository_exporter.cpp
+    src/exporter_factory.cpp
+    src/repository_application.cpp
 )
 
 target_compile_features(github_crawler PRIVATE cxx_std_20)

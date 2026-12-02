@@ -7,64 +7,43 @@
 
 namespace {
 
-bool matches_filters(
-    const Repository& r,
-    const AnalysisOptions& options) {
-
-    if (r.stars < options.min_stars) {
+bool matches_filters(const Repository& repository,
+                     const AnalysisOptions& options) {
+    if (repository.stars < options.min_stars) {
         return false;
     }
-
-    if (!options.language.empty() &&
-        r.language != options.language) {
+    if (!options.language.empty() && repository.language != options.language) {
         return false;
     }
-
     return true;
 }
 
-bool compare_owner_name(
-    const Repository& a,
-    const Repository& b) {
-
-    if (a.owner != b.owner) {
-        return a.owner < b.owner;
+bool compare_owner_name(const Repository& left, const Repository& right) {
+    if (left.owner != right.owner) {
+        return left.owner < right.owner;
     }
-
-    return a.name < b.name;
+    return left.name < right.name;
 }
 
-bool compare_by_stars(
-    const Repository& a,
-    const Repository& b) {
-
-    if (a.stars != b.stars) {
-        return a.stars > b.stars;
+bool compare_by_stars(const Repository& left, const Repository& right) {
+    if (left.stars != right.stars) {
+        return left.stars > right.stars;
     }
-
-    return compare_owner_name(a, b);
+    return compare_owner_name(left, right);
 }
 
-bool compare_by_forks(
-    const Repository& a,
-    const Repository& b) {
-
-    if (a.forks != b.forks) {
-        return a.forks > b.forks;
+bool compare_by_forks(const Repository& left, const Repository& right) {
+    if (left.forks != right.forks) {
+        return left.forks > right.forks;
     }
-
-    return compare_owner_name(a, b);
+    return compare_owner_name(left, right);
 }
 
-bool compare_by_updated(
-    const Repository& a,
-    const Repository& b) {
-
-    if (a.updated_at != b.updated_at) {
-        return a.updated_at > b.updated_at;
+bool compare_by_updated(const Repository& left, const Repository& right) {
+    if (left.updated_at != right.updated_at) {
+        return left.updated_at > right.updated_at;
     }
-
-    return compare_owner_name(a, b);
+    return compare_owner_name(left, right);
 }
 
 } // namespace
@@ -72,46 +51,34 @@ bool compare_by_updated(
 std::vector<Repository> RepositoryAnalyzer::analyze(
     const std::vector<Repository>& input,
     const AnalysisOptions& options) const {
-
-    if (options.sort_key != "stars" &&
-        options.sort_key != "forks" &&
+    if (options.sort_key != "stars" && options.sort_key != "forks" &&
         options.sort_key != "updated") {
         throw std::invalid_argument(
-            "Invalid sort key. Use stars, forks, or updated."
-        );
+            "Invalid sort key. Use stars, forks, or updated.");
     }
 
-    // Step 1: Filter.
-    std::vector<Repository> rows;
-    rows.reserve(input.size());
+    std::vector<Repository> selected;
+    selected.reserve(input.size());
 
-    for (const Repository& r : input) {
-        if (matches_filters(r, options)) {
-            rows.push_back(r);
+    for (const Repository& repository : input) {
+        if (matches_filters(repository, options)) {
+            selected.push_back(repository);
         }
     }
 
-    // Step 2: Sort in descending order using named comparators.
     if (options.sort_key == "stars") {
-        std::sort(
-            rows.begin(), rows.end(), compare_by_stars
-        );
+        std::sort(selected.begin(), selected.end(), compare_by_stars);
     }
     else if (options.sort_key == "forks") {
-        std::sort(
-            rows.begin(), rows.end(), compare_by_forks
-        );
+        std::sort(selected.begin(), selected.end(), compare_by_forks);
     }
-    else if (options.sort_key == "updated") {
-        std::sort(
-            rows.begin(), rows.end(), compare_by_updated
-        );
+    else {
+        std::sort(selected.begin(), selected.end(), compare_by_updated);
     }
 
-    // Step 3: Select Top N.
-    if (rows.size() > options.top_n) {
-        rows.resize(options.top_n);
+    if (selected.size() > options.top_n) {
+        selected.resize(options.top_n);
     }
 
-    return rows;
+    return selected;
 }

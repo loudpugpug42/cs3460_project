@@ -5,6 +5,9 @@
 #include <filesystem>
 #include <vector>
 
-std::vector<Repository> load_repositories(
-    const std::filesystem::path& path
-);
+/** @brief Loads the local M1 repository dataset from a JSON file. */
+class DataLoader {
+public:
+    std::vector<Repository> load(
+        const std::filesystem::path& path) const;
+};
