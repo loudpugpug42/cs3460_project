@@ -3,7 +3,7 @@
 ## Final Milestone: Implementation and Evaluation
 
 **Project:** CS3460 GitHub Crawler  
-**Document status:** Updated to describe the refactored implementation and its automated test suite. Test execution results must be recorded from the target development environment before final submission.
+**Document status:** Final implementation and evaluation report. The automated suite has been executed successfully on Windows and Fedora Linux.
 
 ## Overview
 
@@ -326,27 +326,46 @@ ctest --test-dir build --output-on-failure
 
 ## 4. Evaluation Results
 
-**Execution status at document preparation:** The test suite has been implemented, but its execution has not yet been verified in the user's Windows or Linux development environment. The document does not mark unexecuted tests as passing. The current artifact-preparation environment does not have the project's vcpkg-installed `cpp-httplib`, `nlohmann_json`, or GoogleTest packages available, so a complete build and CTest run could not be performed here.
+The final application and automated test suite were built and run on two operating systems: Windows (using Git Bash, CMake, Ninja, Clang++, and vcpkg) and Fedora Linux. Both environments successfully built the refactored project, and all 26 CTest entries passed.
 
-Run `./run_tests.sh` in the project environment and replace the pending entries below with the actual CTest results before submission.
+### 4.1 Platform results
 
-| Test group | Expected result | Actual result | Status |
-|---|---|---|---|
-| T1-T4: GitHub client and parser | Request validation and parser mapping/error tests pass. | Pending local execution. | Not run |
-| T5-T7: Collection persistence and data loading | Collection fixture persists correctly; valid and invalid datasets are handled. | Pending local execution. | Not run |
-| T8-T13: Repository analysis | Filters, sort orders, ties, top-N, and empty selections behave as specified. | Pending local execution. | Not run |
-| T14-T17: Reporting and exporters | Reporter output, JSON/CSV contents, CSV escaping, and factory behavior are correct. | Pending local execution. | Not run |
-| T18: End-to-end local analysis | The application reports and exports the same selected rows without a GitHub request. | Pending local execution. | Not run |
-| T19: Command-line validation | Four invalid CLI invocations exit unsuccessfully. | Pending local execution. | Not run |
-| T20: GitHub HTTP failure | A non-200 local test response is reported as a request failure. | Pending local execution. | Not run |
+| Platform | Build result | CTest result | Execution details | Status |
+|---|---|---|---|---|
+| **Windows** | Successful | **26/26 passed (100%); 0 failed** | CTest reported a total test time of **0.56 seconds**. | **Pass** |
+| **Fedora Linux** | Successful | **26/26 passed (100%); 0 failed** | CTest reported a total test time of **0.09 seconds** | **Pass** |
+| **macOS** | Not run | Not run | macOS compatibility has not yet been independently verified. | **Not evaluated** |
+
+The Windows result is based on the supplied CTest output, which ended with `100% tests passed, 0 tests failed out of 26` and `Total Test time (real) = 0.56 sec`. The Fedora result is based on the supplied CTest output, which ended with `100% tests passed, 0 tests failed out of 26` and `Total Test time (real) = 0.09 sec`.
+
+### 4.2 Test-suite result
+
+The suite contains 22 GoogleTest cases plus four CTest process-level command-line checks, for 26 discovered CTest entries. The Windows run passed every entry:
+
+| Test area | Covered behavior | Final result |
+|---|---|---|
+| GitHub client | Count bounds and non-success HTTP responses | Passed |
+| Repository parser | Complete field mapping, null values, malformed and structurally invalid JSON | Passed |
+| Data loader | Valid dataset loading and missing/malformed/invalid datasets | Passed |
+| Repository analyzer | Minimum-star and language filters, descending sort modes, deterministic ties, top-N, empty selections, invalid sort keys | Passed |
+| JSON/CSV exporters and factory | Selected-record fidelity, all metadata fields, CSV escaping, empty exports, format selection and invalid formats | Passed |
+| Repository reporter | Normal table output and no-match reporting | Passed |
+| Application integration | Collection persistence and local analysis/report/export behavior | Passed |
+| Command-line validation | Missing option values, invalid integers, unsupported sort keys, unsupported output formats | Passed |
+
+### 4.3 Test correction during cross-platform validation
+
+The first Windows test run passed 24 of 26 entries. The two failures were CSV assertions that expected LF-only line endings. Windows text-mode output used CRLF (`\r\n`), which is a platform-native newline representation. The CSV exporter was producing valid output; the test comparisons were too specific to one platform. The test support code was updated to normalize CRLF and LF before comparing CSV contents. After that correction, the complete Windows suite passed 26/26. The corrected suite was also run successfully on Fedora Linux.
+
+This correction makes the CSV tests validate the content and escaping behavior instead of assuming a single platform's newline representation.
 
 ### Remaining limitations
 
 - The collection workflow still depends on network access to GitHub when the `collect` command is used. The analysis workflow is local-only and is tested with temporary datasets.
 - GitHub Search API result availability and rate limits are controlled by GitHub; the test suite uses a local HTTP server and therefore does not measure live API availability.
-- The API version header and GitHub response schema may change in the future. The parser currently expects the fields documented in this project’s repository model.
-- Actual pass/fail results must be copied from the Windows and/or Linux CTest run. No test should be reported as passing until it has been executed.
+- The API version header and GitHub response schema may change in the future. The parser currently expects the fields documented in this project's repository model.
+- Windows and Fedora Linux have been verified by the team. macOS has not yet been tested, so portability to macOS is intended by the cross-platform build design but is not claimed as experimentally verified.
 
 ## Conclusion
 
-The final implementation uses the object-oriented design proposed in Milestone 3: `RepositoryApplication` coordinates focused services, and the Factory pattern selects a polymorphic JSON or CSV exporter. Encapsulation, constructors/destructors, composition, inheritance, virtual functions, smart pointers, exceptions, and STL algorithms are used where they support the application's responsibilities. The automated suite is organized under `tests/` and covers the collection, parsing, loading, analysis, reporting, exporting, and CLI workflows. The remaining finalization step is to execute the suite in the project's configured development environment and record the observed results above.
+The final implementation uses the object-oriented design proposed in Milestone 3: `RepositoryApplication` coordinates focused services, and the Factory pattern selects a polymorphic JSON or CSV exporter. Encapsulation, constructors/destructors, composition, inheritance, virtual functions, smart pointers, exceptions, and STL algorithms are used where they support the application's responsibilities. The automated suite is organized under `tests/` and covers collection, parsing, loading, analysis, reporting, exporting, and CLI workflows. The complete 26-entry suite passes on both Windows and Fedora Linux, providing evidence that the implementation and its test infrastructure work across the two verified platforms.

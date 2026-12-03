@@ -41,3 +41,14 @@ ctest --test-dir build -N
 - `tests/fixtures/cli_repositories.json`: controlled input for CLI validation.
 
 The local HTTP tests bind to an available loopback port and configure `GitHubClient` with that local base URL. They therefore test request behavior without sending requests to GitHub. The suite currently defines 22 GoogleTest cases plus four CTest command-line checks (26 discovered test entries in total).
+
+## Verified platforms and results
+
+The application was built and ran the full CTest suite successfully on:
+
+- **Windows:** 26 of 26 CTest entries passed (100%); CTest reported 0.56 seconds total test time.
+- **Fedora Linux:** 26 of 26 CTest entries passed (100%); CTest reported 0.09 seconds total test time.
+
+macOS has not yet been independently tested.
+
+The CSV tests normalize CRLF and LF line endings before comparing file contents. This keeps the assertions focused on CSV field values and escaping rather than platform-specific text-mode newline translation.
