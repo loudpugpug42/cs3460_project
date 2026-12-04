@@ -1,10 +1,5 @@
 # CS3460 Project - GitHub Crawler
 
-## Final Milestone: Implementation and Evaluation
-
-**Project:** CS3460 GitHub Crawler  
-**Document status:** Final implementation and evaluation report. The automated suite has been executed successfully on Windows and Fedora Linux.
-
 ## Overview
 
 The GitHub Crawler is a C++20 command-line application with two workflows. The collection workflow searches the GitHub REST API, converts the response into shared `Repository` values, reports the returned metadata, and saves a local JSON dataset. The analysis workflow reads that saved dataset without contacting GitHub, filters and sorts the repository values, selects the top N results, reports them, and exports the same selected collection as JSON or CSV.
@@ -250,8 +245,6 @@ sequenceDiagram
 | Smart pointers | `ExporterFactory::create()` returns `std::unique_ptr<RepositoryExporter>`, giving the selected concrete exporter automatic lifetime management. |
 | Exception handling | Parsing, loading, unsupported factory formats, and file output report failures with exceptions; `main()` catches exceptions and prints an error. |
 | STL containers and algorithms | `std::vector<Repository>` stores records; `std::sort` and named comparison functions implement descending sort and deterministic tie-breaking. |
-
-Operator overloading is not needed for the repository's current operations and is therefore not added artificially.
 
 ### 2.7 Factory pattern
 
